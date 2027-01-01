@@ -49,13 +49,18 @@ input[type=file].h{display:none}
 .vm{color:var(--terra);font-weight:400;font-size:14px}
 .clamp{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;margin:6px 0;white-space:pre-line;color:var(--ink)}
 .pov{margin-top:10px}.pov .chips{margin:4px 0 6px}.pov input{margin-top:2px}
+.th.big{width:130px;height:170px;border-radius:18px;font-size:30px}
+.ficha-head{display:flex;gap:12px;align-items:flex-start}
+.ttl{background:var(--terra);color:var(--card);border-radius:30px;text-align:center;padding:5px 10px;margin:18px 0 8px;font-size:13px;letter-spacing:.5px;text-transform:uppercase}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}.grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}
+.fi{display:block;font-size:12px;color:var(--mut);margin-top:6px}.fi textarea{min-height:64px}
 </style>
 </head>
 <body>
 <main><div id="msg" role="status"></div><div id="app"></div></main>
 <nav id="nav"></nav>
 <script>
-let dirty=false,coll={},D={},view='inicio',sid=null,tab='caps',filtro='Todas',open=null,draft=null,armed=null,pend=null,drag=null,dirH=null,ready=false,bt=null;
+let pid=null,dirty=false,coll={},D={},view='inicio',sid=null,tab='caps',filtro='Todas',open=null,draft=null,armed=null,pend=null,drag=null,dirH=null,ready=false,bt=null;
 const ST=['Escribiendo','Sin empezar','Completado'],COL=['#9b7cc0','#c9a37a','#7f8a68'],WPP=250;
 const PAL={
 light:{
@@ -67,6 +72,8 @@ dark:{
  lila:{bg:'#1c1a20',card:'#27242d',ink:'#ece6f3',mut:'#a79fb5',sage:'#9dab82',soft:'#372f45',terra:'#c2a6e2',blush:'#372f45',line:'#3a3445'},
  verde:{bg:'#1b1d18',card:'#25281f',ink:'#e8ecdf',mut:'#a4ab98',sage:'#9dab82',soft:'#343b2b',terra:'#b9c79a',blush:'#343b2b',line:'#3a4031'}}};
 
+PAL.light.rosa={bg:'#ffffff',card:'#fff8fa',ink:'#4a3340',mut:'#8c7080',sage:'#c9768f',soft:'#fbe6ee',terra:'#d98ba6',blush:'#fbe3ec',line:'#f3d9e2'};
+PAL.dark.rosa={bg:'#201b1e',card:'#2b2327',ink:'#f5e9ee',mut:'#b7a0aa',sage:'#d58aa3',soft:'#3d2c35',terra:'#f0a9bf',blush:'#3d2c35',line:'#443339'};
 const $=s=>document.querySelector(s),uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 const e=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const num=v=>Math.max(0,parseInt(v)||0),fm=n=>Math.round(n).toLocaleString('es');
@@ -76,7 +83,7 @@ const src=id=>{const v=D[id]?.src;return v&&v.startsWith('data:image/')?v:''};
 const say=t=>{$('#msg').textContent=t};
 const G=()=>D.goals||{type:'g',s:['Como escritora','Como lectora','Personales (manifesting)'].map(n=>({n,i:[],p:[]}))};
 function calc(s){let w=0,c=0;for(let i=0;i<s.n;i++){const h=s.ch?.[i]||{};w+=num(h.w);if(h.d)c++}
-const left=Math.max(0,s.goal-w),p=s.goal?Math.min(100,w/s.goal*100):s.n?c/s.n*100:0;return{w,c,left,p,pages:Math.round(w/WPP)}}
+const meta=s.goal>0,left=meta?Math.max(0,s.goal-w):null,p=meta?Math.min(100,w/s.goal*100):s.n?c/s.n*100:0;return{w,c,left,p,pages:Math.round(w/WPP),meta}}
 function dif(a,b){let mo=(b.getFullYear()-a.getFullYear())*12+(b.getMonth()-a.getMonth());if(b.getDate()<a.getDate())mo--;
 const base=new Date(a.getFullYear(),a.getMonth()+mo,1),last=new Date(base.getFullYear(),base.getMonth()+1,0).getDate(),
 anc=new Date(base.getFullYear(),base.getMonth(),Math.min(a.getDate(),last));
@@ -86,7 +93,7 @@ const txt=({y,m,d})=>[y&&`${y} año${y>1?'s':''}`,m&&`${m} mes${m>1?'es':''}`,d&
 function save(){try{localStorage.setItem('escritorio',JSON.stringify(D));dirty=true}catch(x){say('No hay espacio en el navegador. Descarga un respaldo y quita portadas grandes.')}}
 function drop(id){if(id&&D[id])delete D[id]}
 function norm(){for(const[,s]of stories()){s.status={Pendiente:'Sin empezar','En proceso':'Escribiendo',Completa:'Completado'}[s.status]||(ST.includes(s.status)?s.status:'Sin empezar');
-s.n=Math.min(200,num(s.n));s.ch??={};s.pers??=[];s.lk??=[];s.tr??=[];
+s.n=Math.min(200,num(s.n));s.ch??={};s.pers??=[];s.lk??=[];s.tr??=[];s.recentPov??=[];for(const c of Object.values(s.ch)){if(c.pov&&!c.povs)c.povs=[c.pov];delete c.pov}
 const L=v=>v.split('\n').map(t=>t.trim()).filter(Boolean).map(t=>({t}));if(typeof s.links==='string'){s.lk=L(s.links);delete s.links}if(typeof s.tracks==='string'){s.tr=L(s.tracks);delete s.tracks}}}
 
 function applyTheme(){const mode=D.cfg?.theme||'auto',t=D.cfg?.tema||'default';
@@ -119,7 +126,7 @@ function shrink(f,w,h,done){const img=new Image(),u=URL.createObjectURL(f);img.o
 const bar=p=>`<div class="bar"><i style="width:${p}%"></i></div>`;
 const barP=p=>`<div class="row"><div>${bar(p)}</div><span class="pct">${Math.floor(p)}%</span></div>`;
 const cover=s=>s.img&&s.img.startsWith('data:image/')?`<img class="cover fix" src="${e(s.img)}" alt="">`:`<div class="cover fix">${e((s.title||'♡')[0])}</div>`;
-const card=([id,s])=>{const k=calc(s);return`<div class="card row" role="button" tabindex="0" data-a="ver" data-v="${id}">${cover(s)}<div><b>${e(s.title)}</b><br><small>${e(s.saga?s.saga+' · libro '+(s.num||1):'Independiente')}<br>${e(s.status)}, ${k.c}/${s.n} capítulos</small>${bar(k.p)}<small>${Math.floor(k.p)}% · faltan ${fm(k.left)} palabras</small></div></div>`};
+const card=([id,s])=>{const k=calc(s);return`<div class="card row" role="button" tabindex="0" data-a="ver" data-v="${id}">${cover(s)}<div><b>${e(s.title)}</b><br><small>${e(s.saga?s.saga+' · libro '+(s.num||1):'Independiente')}<br>${e(s.status)}, ${k.c}/${s.n} capítulos</small>${bar(k.p)}<small>${Math.floor(k.p)}% · ${k.meta?'faltan '+fm(k.left)+' palabras':fm(k.w)+' palabras escritas'}</small></div></div>`};
 const field=(l,k,v,t='text')=>`<label>${l}<input type="${t}" data-f="${k}" value="${e(v??'')}"></label>`;
 const area=(l,k,v)=>`<label>${l}<textarea data-f="${k}">${e(v)}</textarea></label>`;
 const adder=(k,ph)=>`<div class="row"><input id="new-${k}" data-go="#add-${k}" placeholder="${ph}" aria-label="${ph}"><button class="fix" id="add-${k}" data-a="add" data-v="${k}">Agregar</button></div>`;
@@ -136,24 +143,25 @@ function lista(){const a=stories().filter(([,s])=>filtro==='Todas'||s.status===f
 a.forEach(x=>(g[x[1].saga||'']??=[]).push(x));
 return`<h1>Mis historias</h1><div class="chips">${['Todas',...ST].map(x=>`<button class="${x===filtro?'on':''}" data-a="filtro" data-v="${x}">${x}</button>`).join('')}</div>${Object.keys(g).sort().map(k=>`<h2>${k?'Saga '+e(k):'Independientes'}</h2>${g[k].sort((x,y)=>num(x[1].num)-num(y[1].num)).map(card).join('')}`).join('')||'<p class="card">Aún no hay historias aquí.</p>'}<button class="main" data-a="nueva">Agregar historia</button>`}
 
-function form(){const s=draft;return`<button class="fix" data-a="cancelar">‹ Volver</button><h1>${sid?'Editar historia':'Nueva historia'}</h1>${field('Título','title',s.title)}${field('Nombre corto o siglas','alias',s.alias)}<label>Tipo<select data-f="tipo"><option>Independiente</option><option ${s.tipo==='Saga'?'selected':''}>Saga</option></select></label><div class="row">${field('Nombre de la saga','saga',s.saga)}${field('Libro número','num',s.num,'number')}</div><div class="row">${field('Capítulos planeados','n',s.n,'number')}${field('Meta de palabras','goal',s.goal,'number')}</div><label>Estado<select data-f="status">${ST.map(x=>`<option ${x===s.status?'selected':''}>${x}</option>`).join('')}</select></label><label>Portada<input type="file" accept="image/*" id="file"></label>${s.img?cover(s):''}<button class="main" data-a="guardar">Guardar historia</button>`}
+function form(){const s=draft,sagas=[...new Set(stories().map(([,x])=>x.saga).filter(Boolean))];return`<button class="fix" data-a="cancelar">‹ Volver</button><h1>${sid?'Editar historia':'Nueva historia'}</h1>${field('Título','title',s.title)}${field('Nombre corto o siglas','alias',s.alias)}<label>Tipo<select data-f="tipo"><option>Independiente</option><option ${s.tipo==='Saga'?'selected':''}>Saga</option></select></label>${s.tipo==='Saga'?`${sagas.length?`<small>Sagas que ya tienes (toca para elegir):</small><div class="chips">${sagas.map(n=>`<button class="${s.saga===n?'on':''}" data-a="elsaga" data-v="${e(n)}">${e(n)}</button>`).join('')}</div>`:''}${field('Nombre de la saga','saga',s.saga)}${field('Libro número','num',s.num,'number')}`:''}<div class="row">${field('Capítulos planeados','n',s.n,'number')}${field('Meta de palabras (opcional)','goal',s.goal||'','number')}</div><label>Estado<select data-f="status">${ST.map(x=>`<option ${x===s.status?'selected':''}>${x}</option>`).join('')}</select></label><label>Portada<input type="file" accept="image/*" id="file"></label>${s.img?cover(s):''}<button class="main" data-a="guardar">Guardar historia</button>`}
 
 function detalle(){const s=D[sid],k=calc(s);
 let h=`<div class="row"><button class="fix" data-a="ir" data-v="historias">‹ Historias</button><button class="fix" data-a="editar">Editar</button></div>
 <div class="card row" style="margin-top:10px">${cover(s)}<div><h1>${e(s.title)}</h1><small>${e([s.alias,s.saga,s.status].filter(Boolean).join(' · '))}</small></div></div>
-<div class="stats"><div><b>${k.c}/${s.n}</b>capítulos</div><div><b>${fm(k.w)}</b>palabras</div><div><b>${fm(k.pages)}</b>páginas</div><div><b>${fm(k.left)}</b>faltan</div></div>
+<div class="stats"><div><b>${k.c}/${s.n}</b>capítulos</div><div><b>${fm(k.w)}</b>palabras</div><div><b>${fm(k.pages)}</b>páginas</div><div><b>${k.meta?fm(k.left):'—'}</b>${k.meta?'faltan':'sin meta'}</div></div>
 ${barP(k.p)}
 <div class="chips">${[['caps','Capítulos'],['info','Sinopsis y playlist'],['pers','Personajes'],['ritmo','Ritmo']].map(([v,l])=>`<button class="${tab===v?'on':''}" data-a="tab" data-v="${v}">${l}</button>`).join('')}</div>`;
 
 if(tab==='caps'){
- const povs=[...new Set([...(s.pers||[]).map(p=>p.t),...Object.values(s.ch||{}).map(c=>c.pov).filter(Boolean)])];
- for(let i=0;i<s.n;i++){const c=s.ch[i]||{},t=D[`t_${sid}_${i}`]?.text||'',lab=s.nums!==false?`${i+1}. ${c.t||'Capítulo'}`:(c.t||'Sin título');
+ const chars=(s.pers||[]).map(p=>p.t),rec=(s.recentPov||[]).filter(n=>chars.includes(n)),orden=[...rec,...chars.filter(n=>!rec.includes(n))];
+ for(let i=0;i<s.n;i++){const c=s.ch[i]||{},t=D[`t_${sid}_${i}`]?.text||'',lab=s.nums!==false?`${i+1}. ${c.t||'Capítulo'}`:(c.t||'Sin título'),sel=c.povs||[],otros=sel.filter(n=>!chars.includes(n));
   h+=`<div class="card" data-dk="ch" data-idx="${i}"><div class="row"><span class="fix hd" data-drag="ch:${i}" aria-label="Mover capítulo">⠿</span><input class="fix" type="checkbox" data-a="cap" data-v="${i}" ${c.d?'checked':''} aria-label="Capítulo ${i+1} listo"><button data-a="abrir" data-v="${i}" style="text-align:left"><span>${e(lab)}</span></button><small class="fix">${fm(num(c.w))} pal.</small></div>`;
-  if(open===i){const cur=c.pov||'';
-   h+=`<div style="margin-top:8px">${field('Título del capítulo','c.t',c.t)}
-<div class="pov"><small>Narrador (POV)</small><div class="chips">${['Ninguno',...povs].map(n=>{const v=n==='Ninguno'?'':n;return`<button class="${cur===v?'on':''}" data-a="pov" data-v="${e(v)}">${e(n)}</button>`}).join('')}</div><input data-f="c.pov" value="${e(cur)}" placeholder="O escribe otro nombre" aria-label="Otro narrador"></div>
+  if(open===i)h+=`<div style="margin-top:8px">${field('Título del capítulo','c.t',c.t)}
+<div class="pov"><small>Narrador (hasta 3)</small><div class="chips">${orden.length?orden.map(n=>`<button class="${sel.includes(n)?'on':''}" data-a="pov" data-v="${e(n)}">${e(n)}</button>`).join(''):'<small>Agrega personajes en la pestaña Personajes.</small>'}</div>
+${otros.length?`<div class="chips">${otros.map(n=>`<button class="on" data-a="povq" data-v="${e(n)}">${e(n)} ×</button>`).join('')}</div>`:''}
+<div class="row"><input id="povn" data-go="#povadd" placeholder="Otro narrador (solo aquí)" aria-label="Otro narrador"><button class="fix" id="povadd" data-a="povadd">Agregar</button></div></div>
 ${field('Palabras escritas','c.w',c.w,'number')}
-${colap('esc',`Escaleta · <span id="wc">${words(t)}</span>/1000 palabras`,`<textarea data-f="esc">${e(t)}</textarea>`,t)}</div>`}
+${colap('esc',`Escaleta · <span id="wc">${words(t)}</span>/1000 palabras`,`<textarea data-f="esc">${e(t)}</textarea>`,t)}</div>`;
   h+='</div>'}
  if(!s.n)h+='<p class="card">Toca «Editar» y escribe cuántos capítulos planeas.</p>';
 }
@@ -163,24 +171,40 @@ if(tab==='info'){
 }
 if(tab==='pers'){const p=s.pers,y=p.filter(x=>x.d).length;
  h+=`<div class="stats"><div><b>${p.length}</b>en total</div><div><b>${y}</b>presentados</div><div><b>${p.length-y}</b>faltan</div></div>`
- +p.map((x,i)=>`<div class="card row" data-dk="pers" data-idx="${i}"><span class="fix hd" data-drag="pers:${i}" aria-label="Mover personaje">⠿</span><input class="fix" type="checkbox" data-a="per" data-v="${i}" ${x.d?'checked':''} aria-label="Presentado">${pic(x.img,'pers.'+i,'','📷')}<span>${e(x.t)}</span>${del('pers',i)}</div>`).join('')
- +adder('pers','Nuevo personaje')+'<small>Toca el círculo para ponerle imagen. Mantén ⠿ para moverlo.</small>';
+ +p.map((x,i)=>`<div class="card row" data-dk="pers" data-idx="${i}"><span class="fix hd" data-drag="pers:${i}" aria-label="Mover personaje">⠿</span><input class="fix" type="checkbox" data-a="per" data-v="${i}" ${x.d?'checked':''} aria-label="Presentado">${pic(x.img,'pers.'+i,'','📷')}<button class="ch" data-a="ficha" data-v="${i}" style="text-align:left">${e(x.t)}</button>${del('pers',i)}</div>`).join('')
+ +adder('pers','Nuevo personaje')+'<small>Toca el nombre para abrir su ficha. Toca el círculo para ponerle imagen. Mantén ⠿ para moverlo.</small>';
 }
 if(tab==='ritmo'){const hoy=new Date(),ini=s.start?new Date(s.start+'T00:00'):null,fin=s.end?new Date(s.end+'T00:00'):null;
  let tiempo='';
  if(ini&&fin){tiempo=fin<ini?'La fecha de término es antes que la de inicio.':`Tardaste <b>${txt(dif(ini,fin))}</b> en terminarla (${fm(dif(ini,fin).days)} días en total).`}
  else if(ini)tiempo=`Llevas <b>${txt(dif(ini,hoy))}</b> escribiéndola.`;
- const d=s.date?Math.ceil((new Date(s.date+'T23:59')-hoy)/864e5):0,x=num(s.daily)||500,f=new Date(Date.now()+Math.ceil(k.left/x)*864e5);
+ const d=s.date?Math.ceil((new Date(s.date+'T23:59')-hoy)/864e5):0,x=num(s.daily)||500,f=new Date(Date.now()+Math.ceil((k.left||0)/x)*864e5);
  h+=field('Fecha de inicio','start',s.start,'date')+field('Fecha de término','end',s.end,'date')+`<div class="card">${tiempo||'Pon la fecha de inicio para ver cuánto llevas.'}</div>`
- +field('Quiero terminarla el','date',s.date,'date')+`<div class="card">${!s.goal?'Pon una meta de palabras para calcular tu ritmo.':!k.left?'¡Alcanzaste tu meta de palabras! ♡':!s.date?'Elige una fecha y te sugiero un ritmo.':d<=0?'Esa fecha ya pasó. Elige una nueva.':`Escribe <b>${fm(Math.ceil(k.left/d))} palabras al día</b> (o ${fm(Math.ceil(k.left/Math.max(1,d/7)))} a la semana) durante ${d} días.`}</div>`
- +field('Si escribo estas palabras al día…','daily',x,'number')+(s.goal&&k.left?`<div class="card">…terminas en <b>${Math.ceil(k.left/x)} días</b>, hacia el ${f.toLocaleDateString('es',{day:'numeric',month:'long',year:'numeric'})}.</div>`:'');
+ +field('Quiero terminarla el','date',s.date,'date')+`<div class="card">${!k.meta?'Esta historia no tiene meta de palabras. Ponla en Editar si quieres calcular tu ritmo.':!k.left?'¡Alcanzaste tu meta de palabras! ♡':!s.date?'Elige una fecha y te sugiero un ritmo.':d<=0?'Esa fecha ya pasó. Elige una nueva.':`Escribe <b>${fm(Math.ceil(k.left/d))} palabras al día</b> (o ${fm(Math.ceil(k.left/Math.max(1,d/7)))} a la semana) durante ${d} días.`}</div>`
+ +field('Si escribo estas palabras al día…','daily',x,'number')+(k.meta&&k.left?`<div class="card">…terminas en <b>${Math.ceil(k.left/x)} días</b>, hacia el ${f.toLocaleDateString('es',{day:'numeric',month:'long',year:'numeric'})}.</div>`:'');
 }
 h+=`<div class="row" style="margin-top:16px"><button class="fix" data-a="nums">Números en capítulos: ${s.nums===false?'No':'Sí'}</button><button class="fix" data-a="borrar">${armed==='s'?'Toca otra vez para borrar':'Borrar historia'}</button></div>`;
 return h}
 
+function ficha(){const s=D[sid],p=s.pers[pid];if(!p)return'<p class="card">Este personaje ya no existe.</p>';const f=p.ficha??={};
+const F=(l,k,big)=>`<label class="fi">${l}${big?`<textarea data-f="pf.${k}">${e(f[k])}</textarea>`:`<input data-f="pf.${k}" value="${e(f[k])}">`}</label>`;
+const S=t=>`<div class="ttl">${t}</div>`;
+const roles=['Principal','Secundario','De fondo'].map(n=>`<button class="${f.rol===n?'on':''}" data-a="rol" data-v="${n}">${n}</button>`).join('');
+return`<div class="row"><button class="fix" data-a="volverpers">‹ Personajes</button><small>${e(s.title)}</small></div>
+<div class="card ficha-head">${pic(p.img,'pers.'+pid,'big','📷')}<div style="flex:1;min-width:0"><label style="margin:0">Nombre<input data-f="pn" value="${e(p.t)}"></label><div class="chips">${roles}</div>${F('Frase o lema','lema')}</div></div>
+${S('Datos básicos')}<div class="grid2">${F('Apodo','apodo')}${F('Edad','edad')}${F('Fecha de nacimiento','fnac')}${F('Altura','altura')}${F('Género','genero')}${F('Nacionalidad','nacion')}${F('Ocupación','ocup')}</div>
+${S('Apariencia')}<div class="grid2">${F('Color de ojos','ojos')}${F('Color de cabello','pelo')}</div>${F('Descripción física','fisico',1)}${F('Señas particulares','senas',1)}
+${S('Personalidad')}${F('Personalidad','pers',1)}${F('Hábitos y manías','habitos',1)}${F('Talentos o poderes','talentos',1)}
+${S('Defectos')}<div class="grid3">${F('Menores','def1',1)}${F('Mayores','def2',1)}${F('Fatales','def3',1)}</div>
+${S('Gustos')}${F('Le gusta','gusta',1)}${F('No soporta','no',1)}${F('Pasatiempos','pasa',1)}
+${S('Metas y trasfondo')}${F('Lo que quiere','quiere',1)}${F('Lo que lo impulsa','impulsa',1)}${F('Historia de fondo','fondo',1)}
+${S('Relaciones')}${F('Con otros personajes','rel',1)}
+${S('Notas')}${F('Notas extra','notas',1)}
+<button class="main" data-a="volverpers">Listo</button>`}
+
 function stats(){const a=stories(),K=a.map(([,s])=>[s,calc(s)]),n=ST.map(x=>a.filter(([,s])=>s.status===x).length);let at=0;
 const g=n.map((v,i)=>{const from=at;at+=a.length?v/a.length*100:0;return`${COL[i]} ${from}% ${at}%`}).join();
-return`<h1>Estadísticas</h1><div class="stats"><div><b>${a.length}</b>historias</div><div><b>${fm(K.reduce((t,[,k])=>t+k.w,0))}</b>palabras</div><div><b>${fm(K.reduce((t,[,k])=>t+k.pages,0))}</b>páginas</div></div><div class="card"><div class="donut" style="background:${a.length?`conic-gradient(${g})`:'var(--line)'}"></div>${ST.map((x,i)=>`<div><span style="color:${COL[i]}">●</span> ${x}: ${n[i]}</div>`).join('')}</div><h2>Cuánto falta</h2>${K.map(([s,k])=>`<div class="card"><b>${e(s.title)}</b>${barP(k.p)}<small>${fm(k.left)} palabras y ${s.n-k.c} capítulos</small></div>`).join('')||'<p class="card">Agrega una historia para ver su avance.</p>'}`}
+return`<h1>Estadísticas</h1><div class="stats"><div><b>${a.length}</b>historias</div><div><b>${fm(K.reduce((t,[,k])=>t+k.w,0))}</b>palabras</div><div><b>${fm(K.reduce((t,[,k])=>t+k.pages,0))}</b>páginas</div></div><div class="card"><div class="donut" style="background:${a.length?`conic-gradient(${g})`:'var(--line)'}"></div>${ST.map((x,i)=>`<div><span style="color:${COL[i]}">●</span> ${x}: ${n[i]}</div>`).join('')}</div><h2>Cuánto falta</h2>${K.map(([s,k])=>`<div class="card"><b>${e(s.title)}</b>${barP(k.p)}<small>${k.meta?fm(k.left)+' palabras y ':''}${s.n-k.c} capítulos por terminar</small></div>`).join('')||'<p class="card">Agrega una historia para ver su avance.</p>'}`}
 
 function metas(){return`<div class="row"><h1>Propósitos y metas</h1><button class="fix" data-a="ir" data-v="config" aria-label="Configuración">⚙️</button></div><div class="script">Lo que sueñas, paso a paso ♡</div>${G().s.map((g,j)=>`<div class="row" style="margin-top:18px"><h2 style="flex:1">${e(g.n)} <small>${g.i.filter(x=>x.d).length}/${g.i.length} metas${g.p?.length?`, ${g.p.filter(x=>x.d).length}/${g.p.length} portadas`:''}</small></h2>${j>2?`<button class="fix" data-a="delsec" data-v="${j}" aria-label="Eliminar sección">🗑</button>`:''}</div><div class="card">${g.i.map((x,i)=>`<div class="row"><input class="fix" type="checkbox" data-a="meta" data-v="${j}.${i}" ${x.d?'checked':''} aria-label="Cumplida"><span class="${x.d?'done':''}">${e(x.t)}</span><button class="fix" data-a="qmeta" data-v="${j}.${i}" aria-label="Quitar">×</button></div>`).join('')}<div class="row"><input id="m${j}" data-go="#am${j}" placeholder="Nueva meta" aria-label="Nueva meta"><button class="fix" id="am${j}" data-a="addmeta" data-v="${j}">Agregar</button></div><div class="grid">${(g.p||[]).map((x,i)=>`<div class="bk">${src(x.img)?`<img class="cover" src="${e(src(x.img))}" alt="Portada">`:''}<input type="checkbox" data-a="book" data-v="${j}.${i}" ${x.d?'checked':''} aria-label="Leído"><br><button data-a="qbook" data-v="${j}.${i}" aria-label="Quitar portada">×</button></div>`).join('')}</div><label>＋ Agregar portada o imagen<input type="file" accept="image/*" data-img="goal.${j}"></label></div>`).join('')}<label>Nueva sección (ej. «Leídos 2027»)<input id="sec" data-go="#addsec"></label><button class="main" id="addsec" data-a="addsec">Crear sección</button>`}
 
@@ -188,12 +212,12 @@ function config(){const c=D.cfg||{},m=c.theme||'auto',t=c.tema||'default',r=c.re
 const chip=(list,cur,key)=>list.map(([v,l])=>`<button class="${cur===v?'on':''}" data-a="${key}" data-v="${v}">${l}</button>`).join('');
 return`<button class="fix" data-a="ir" data-v="metas">‹ Volver</button><h1>Configuración</h1>
 <h2>Modo</h2><div class="chips">${chip([['light','☀️ Claro'],['dark','🌙 Oscuro'],['auto','Automático']],m,'theme')}</div>
-<h2>Tema de color</h2><div class="chips">${chip([['default','Predeterminado'],['lila','Lila'],['verde','Verde']],t,'tema')}</div>
+<h2>Tema de color</h2><div class="chips">${chip([['default','Predeterminado'],['lila','Lila'],['verde','Verde'],['rosa','Rosa pastel']],t,'tema')}</div>
 <h2>Respaldo</h2><div class="card"><button class="main" data-a="export">Descargar respaldo</button><label>Importar un respaldo<input type="file" accept=".json,application/json" data-img="backup"></label>${pend?`<p>El archivo tiene ${Object.values(pend).filter(x=>x.type==='s').length} historias. Lo que coincida se reemplazará con la del archivo.</p><button class="main" data-a="import">Restaurar</button>`:''}</div>
 <h2>Copia automática a una carpeta</h2><div class="card">${'showDirectoryPicker' in window?`<p>${dirH?`Carpeta: <b>${e(dirH.name)}</b>. Se guarda como <b>noveltrack-respaldo.json</b>.`:'Elige una carpeta para guardar tus respaldos ahí.'}</p><button class="main" data-a="pickdir">${dirH?'Cambiar carpeta':'Elegir carpeta'}</button>${dirH?`<h2 style="font-size:15px">¿Cada cuánto se guarda?</h2><div class="chips">${chip([['30','Cada 30 min'],['60','Cada hora'],['manual','Solo al tocar']],r,'respaldo')}</div><button class="main" data-a="respaldar">Respaldar ahora</button>${lastBk()?`<small>Última copia: ${lastBk()}</small>`:''}<p><button class="fix" data-a="unpick">Quitar carpeta</button></p>`:''}`:'<p>Este navegador no permite elegir carpetas. Esta función funciona en Chrome de computadora. En el celular usa Descargar respaldo.</p>'}</div>`}
 
 function render(){
- $('#app').innerHTML=draft?form():view==='detalle'&&D[sid]?detalle():view==='historias'?lista():view==='stats'?stats():view==='metas'?metas():view==='config'?config():inicio();
+ $('#app').innerHTML=draft?form():view==='detalle'&&D[sid]?detalle():view==='ficha'&&D[sid]?ficha():view==='historias'?lista():view==='stats'?stats():view==='metas'?metas():view==='config'?config():inicio();
  $('#nav').innerHTML=[['inicio','🏡','Inicio'],['historias','📚','Historias'],['stats','📊','Estadísticas'],['metas','🌷','Metas']].map(([v,i,l])=>`<button class="${view===v?'cur':''}" data-a="ir" data-v="${v}"><span>${i}</span>${l}</button>`).join('')}
 
 /* ---- reordenar capítulos, canciones y personajes arrastrando ⠿ ---- */
@@ -220,7 +244,7 @@ addEventListener('click',ev=>{const b=ev.target.closest('[data-a]');if(!b||!read
 if(a!=='borrar')armed=null;
 if(a==='ir'){view=v;draft=null;top=true}
 if(a==='ver'){sid=v;view='detalle';tab='caps';open=null;top=true}
-if(a==='nueva'){sid=null;draft={type:'s',title:'',tipo:'Independiente',n:20,goal:50000,status:'Sin empezar',ch:{},pers:[],lk:[],tr:[]};top=true}
+if(a==='nueva'){sid=null;draft={type:'s',title:'',tipo:'Independiente',n:20,goal:0,status:'Sin empezar',ch:{},pers:[],lk:[],tr:[]};top=true}
 if(a==='editar'){draft={...s};top=true}
 if(a==='cancelar')draft=null;
 if(a==='guardar'){const d=draft;d.title=(d.title||'').trim()||'Sin título';d.n=Math.min(200,num(d.n));d.goal=num(d.goal);if(d.tipo!=='Saga'){d.saga='';d.num=''}
@@ -239,6 +263,19 @@ if(a==='tema'){D.cfg={...(D.cfg||{}),type:'cfg',tema:v};applyTheme();save()}
 if(a==='pickdir')pickDir();
 if(a==='unpick'){dirH=null;hset(null).catch(()=>{});say('Copia automática desactivada.')}
 if(a==='export')exportar();
+if(a==='ficha'){pid=i;view='ficha';top=true}
+if(a==='volverpers'){tab='pers';view='detalle';top=true}
+if(a==='rol'){const p=s.pers[pid];p.ficha??={};p.ficha.rol=v;save()}
+if(a==='elsaga'&&draft){draft.saga=v}
+if(a==='pov'){const c=(s.ch[open]??={}),arr=c.povs??=[];
+ if(arr.includes(v))c.povs=arr.filter(x=>x!==v);
+ else if(arr.length>=3)say('Máximo 3 narradores por capítulo.');
+ else{c.povs=[...arr,v];s.recentPov=[v,...(s.recentPov||[]).filter(x=>x!==v)].slice(0,10)}
+ save()}
+if(a==='povq'){const c=s.ch[open];if(c){c.povs=(c.povs||[]).filter(x=>x!==v);save()}}
+if(a==='povadd'){const c=(s.ch[open]??={}),n=($('#povn')?.value||'').trim(),arr=c.povs??=[];
+ if(n&&!arr.includes(n)){if(arr.length>=3)say('Máximo 3 narradores por capítulo.');else c.povs=[...arr,n]}
+ save()}
 if(a==='colap'){coll[v]=!coll[v]}
 if(a==='pov'){(s.ch[open]??={}).pov=v;save()}
 if(a==='respaldo'){D.cfg={...(D.cfg||{}),type:'cfg',respaldo:v};save()}
@@ -262,11 +299,15 @@ render();if(top)scrollTo(0,0)});
 addEventListener('input',ev=>{const t=ev.target,k=t.dataset.f;if(!k)return;
 if(draft){draft[k]=t.value;return}
 const s=D[sid];if(!s)return;
+if(k==='pn'){s.pers[pid].t=t.value;save();return}
+if(k.startsWith('pf.')){const p=s.pers[pid];p.ficha??={};p.ficha[k.slice(3)]=t.value;save();return}
 if(k==='esc'){if(words(t.value)>1000){t.value=t.dataset.prev??t.defaultValue;return}t.dataset.prev=t.value;$('#wc').textContent=words(t.value);D[`t_${sid}_${open}`]={type:'t',text:t.value};save();return}
 if(k.startsWith('c.'))(s.ch[open]??={})[k.slice(2)]=t.value;else s[k]=t.value;
 save()});
 
-addEventListener('change',ev=>{const t=ev.target,f=t.files?.[0];if(!f||!ready)return;
+addEventListener('change',ev=>{const t=ev.target,f=t.files?.[0];
+if(t.dataset?.f&&draft){draft[t.dataset.f]=t.value;if(t.dataset.f==='tipo')render();return}
+if(!f||!ready)return;
 if(t.id==='file'&&draft){shrink(f,300,450,d=>{draft.img=d;render()});return}
 const w=t.dataset.img;if(!w)return;
 if(w==='backup'){f.text().then(x=>{const o=JSON.parse(x);if(o.app!=='escritorio')throw 0;
