@@ -54,6 +54,7 @@ input[type=file].h{display:none}
 .ttl{background:var(--terra);color:var(--card);border-radius:30px;text-align:center;padding:5px 10px;margin:18px 0 8px;font-size:13px;letter-spacing:.5px;text-transform:uppercase}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}.grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}
 .fi{display:block;font-size:12px;color:var(--mut);margin-top:6px}.fi textarea{min-height:64px}
+.item{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:6px 10px;margin:4px 0}
 </style>
 </head>
 <body>
@@ -153,13 +154,12 @@ ${barP(k.p)}
 <div class="chips">${[['caps','Capítulos'],['info','Sinopsis y playlist'],['pers','Personajes'],['ritmo','Ritmo']].map(([v,l])=>`<button class="${tab===v?'on':''}" data-a="tab" data-v="${v}">${l}</button>`).join('')}</div>`;
 
 if(tab==='caps'){
- const chars=(s.pers||[]).map(p=>p.t),rec=(s.recentPov||[]).filter(n=>chars.includes(n)),orden=[...rec,...chars.filter(n=>!rec.includes(n))];
- for(let i=0;i<s.n;i++){const c=s.ch[i]||{},t=D[`t_${sid}_${i}`]?.text||'',lab=s.nums!==false?`${i+1}. ${c.t||'Capítulo'}`:(c.t||'Sin título'),sel=c.povs||[],otros=sel.filter(n=>!chars.includes(n));
+ for(let i=0;i<s.n;i++){const c=s.ch[i]||{},t=D[`t_${sid}_${i}`]?.text||'',lab=s.nums!==false?`${i+1}. ${c.t||'Capítulo'}`:(c.t||'Sin título'),sel=c.povs||[];
   h+=`<div class="card" data-dk="ch" data-idx="${i}"><div class="row"><span class="fix hd" data-drag="ch:${i}" aria-label="Mover capítulo">⠿</span><input class="fix" type="checkbox" data-a="cap" data-v="${i}" ${c.d?'checked':''} aria-label="Capítulo ${i+1} listo"><button data-a="abrir" data-v="${i}" style="text-align:left"><span>${e(lab)}</span></button><small class="fix">${fm(num(c.w))} pal.</small></div>`;
   if(open===i)h+=`<div style="margin-top:8px">${field('Título del capítulo','c.t',c.t)}
-<div class="pov"><small>Narrador (hasta 3)</small><div class="chips">${orden.length?orden.map(n=>`<button class="${sel.includes(n)?'on':''}" data-a="pov" data-v="${e(n)}">${e(n)}</button>`).join(''):'<small>Agrega personajes en la pestaña Personajes.</small>'}</div>
-${otros.length?`<div class="chips">${otros.map(n=>`<button class="on" data-a="povq" data-v="${e(n)}">${e(n)} ×</button>`).join('')}</div>`:''}
-<div class="row"><input id="povn" data-go="#povadd" placeholder="Otro narrador (solo aquí)" aria-label="Otro narrador"><button class="fix" id="povadd" data-a="povadd">Agregar</button></div></div>
+<div class="pov"><small>Narrador(es)</small><div class="chips">${sel.length?sel.map(n=>`<button class="on" data-a="povq" data-v="${e(n)}">${e(n)} ×</button>`).join(''):'<small>Ninguno todavía.</small>'}</div>
+<div class="row"><input id="povn" data-go="#povadd" placeholder="Escribe un nombre" aria-label="Narrador"><button class="fix" id="povadd" data-a="povadd">Agregar</button></div>
+<div id="povsug" class="chips"></div></div>
 ${field('Palabras escritas','c.w',c.w,'number')}
 ${colap('esc',`Escaleta · <span id="wc">${words(t)}</span>/1000 palabras`,`<textarea data-f="esc">${e(t)}</textarea>`,t)}</div>`;
   h+='</div>'}
@@ -186,20 +186,37 @@ if(tab==='ritmo'){const hoy=new Date(),ini=s.start?new Date(s.start+'T00:00'):nu
 h+=`<div class="row" style="margin-top:16px"><button class="fix" data-a="nums">Números en capítulos: ${s.nums===false?'No':'Sí'}</button><button class="fix" data-a="borrar">${armed==='s'?'Toca otra vez para borrar':'Borrar historia'}</button></div>`;
 return h}
 
+const vals=k=>[...new Set(stories().flatMap(([,x])=>(x.pers||[]).map(q=>q.ficha?.[k]).filter(Boolean)))];
+function sugerir(){const s=D[sid],q=($('#povn')?.value||'').trim().toLowerCase(),sel=s?.ch?.[open]?.povs||[];
+ const list=q?(s.pers||[]).map(p=>p.t).filter(n=>!sel.includes(n)&&n.toLowerCase().includes(q)).slice(0,6):[];
+ const box=$('#povsug');if(box)box.innerHTML=list.map(n=>`<button data-a="pov" data-v="${e(n)}">${e(n)}</button>`).join('')}
+
 function ficha(){const s=D[sid],p=s.pers[pid];if(!p)return'<p class="card">Este personaje ya no existe.</p>';const f=p.ficha??={};
-const F=(l,k,big)=>`<label class="fi">${l}${big?`<textarea data-f="pf.${k}">${e(f[k])}</textarea>`:`<input data-f="pf.${k}" value="${e(f[k])}">`}</label>`;
+const others=s.pers.filter((_,i)=>i!==pid).map(q=>q.t);
+const F=(l,k,conVals)=>`<label class="fi">${l}<input data-f="pf.${k}" value="${e(f[k]||'')}">${conVals?(()=>{const v=vals(k).filter(x=>x!==f[k]);return v.length?`<div class="chips">${v.map(x=>`<button data-a="fval" data-v="${e(k)}|${e(x)}">${e(x)}</button>`).join('')}</div>`:''})():''}</label>`;
+const T=(l,k)=>`<label class="fi">${l}<textarea data-f="pf.${k}">${e(f[k]||'')}</textarea></label>`;
+const L=(k,titulo,ph)=>`<div class="fi"><small>${titulo}</small>${(f[k]||[]).map((x,i)=>`<div class="row item"><span>${e(x)}</span><button class="fix" data-a="ldel" data-v="${k}.${i}" aria-label="Quitar">×</button></div>`).join('')}<div class="row"><input id="l-${k}" data-go="#la-${k}" placeholder="${ph}" aria-label="${ph}"><button class="fix" id="la-${k}" data-a="ladd" data-v="${k}">Agregar</button></div></div>`;
 const S=t=>`<div class="ttl">${t}</div>`;
 const roles=['Principal','Secundario','De fondo'].map(n=>`<button class="${f.rol===n?'on':''}" data-a="rol" data-v="${n}">${n}</button>`).join('');
+const gen=['Mujer','Hombre','No binarie'].map(n=>`<button class="${f.genero===n?'on':''}" data-a="genero" data-v="${n}">${n}</button>`).join('');
+const rel=f.rel||{};
+const REL=[['amor','Interés amoroso'],['familia','Familia'],['amigos','Amigos']];
+const relBlock=REL.map(([c,t])=>`<div class="fi"><small>${t}</small><div class="chips">${others.length?others.map(n=>`<button class="${(rel[c]||[]).includes(n)?'on':''}" data-a="relt" data-v="${c}|${e(n)}">${e(n)}</button>`).join(''):'<small>Agrega más personajes a la historia.</small>'}</div></div>`).join('');
+const otros=(f.otros||[]).map((x,i)=>`<div class="card"><div class="row"><b>${e(x.n)}</b><button class="fix" data-a="odel" data-v="${i}" aria-label="Quitar">×</button></div><small>${e(x.t)}</small></div>`).join('');
+const moon=f.moon||{};
+const MOON=[['general','General'],['apariencia','Apariencia física'],['closet','Clóset'],['pasatiempo','Pasatiempo']];
+const moonBlock=MOON.map(([c,t])=>{const arr=moon[c]||[];return`<div class="fi"><small>${t} (${arr.length}/5)</small><div class="grid">${arr.map((id,i)=>`<div class="bk">${src(id)?`<img class="cover" src="${e(src(id))}" alt="">`:''}<br><button data-a="qmoon" data-v="${c}.${i}" aria-label="Quitar imagen">×</button></div>`).join('')}</div>${arr.length<5?`<label>＋ Agregar imagen<input type="file" accept="image/*" data-img="moon.${c}"></label>`:''}</div>`}).join('');
 return`<div class="row"><button class="fix" data-a="volverpers">‹ Personajes</button><small>${e(s.title)}</small></div>
-<div class="card ficha-head">${pic(p.img,'pers.'+pid,'big','📷')}<div style="flex:1;min-width:0"><label style="margin:0">Nombre<input data-f="pn" value="${e(p.t)}"></label><div class="chips">${roles}</div>${F('Frase o lema','lema')}</div></div>
-${S('Datos básicos')}<div class="grid2">${F('Apodo','apodo')}${F('Edad','edad')}${F('Fecha de nacimiento','fnac')}${F('Altura','altura')}${F('Género','genero')}${F('Nacionalidad','nacion')}${F('Ocupación','ocup')}</div>
-${S('Apariencia')}<div class="grid2">${F('Color de ojos','ojos')}${F('Color de cabello','pelo')}</div>${F('Descripción física','fisico',1)}${F('Señas particulares','senas',1)}
-${S('Personalidad')}${F('Personalidad','pers',1)}${F('Hábitos y manías','habitos',1)}${F('Talentos o poderes','talentos',1)}
-${S('Defectos')}<div class="grid3">${F('Menores','def1',1)}${F('Mayores','def2',1)}${F('Fatales','def3',1)}</div>
-${S('Gustos')}${F('Le gusta','gusta',1)}${F('No soporta','no',1)}${F('Pasatiempos','pasa',1)}
-${S('Metas y trasfondo')}${F('Lo que quiere','quiere',1)}${F('Lo que lo impulsa','impulsa',1)}${F('Historia de fondo','fondo',1)}
-${S('Relaciones')}${F('Con otros personajes','rel',1)}
-${S('Notas')}${F('Notas extra','notas',1)}
+<div class="card ficha-head">${pic(p.img,'pers.'+pid,'big','📷')}<div style="flex:1;min-width:0"><label style="margin:0">Nombre<input data-f="pn" value="${e(p.t)}"></label><div class="chips">${roles}</div></div></div>
+${S('Datos básicos')}<div class="grid2">${F('Edad','edad')}${F('Fecha de nacimiento','fnac')}${F('Altura','altura')}${F('Nacionalidad','nacion')}</div>
+<div class="fi"><small>Género</small><div class="chips">${gen}</div></div>${F('Orientación o preferencia sexual','orient')}
+<div class="grid2">${F('MBTI','mbti',1)}${F('Signo','signo',1)}</div>${F('Especie (opcional)','especie',1)}
+${S('Apariencia')}<div class="grid2">${F('Color de ojos','ojos')}${F('Color de cabello','pelo')}</div>${L('marcas','Marcas (tatuajes, cicatrices, lunares…)','Agregar marca')}
+${S('Personalidad y gustos')}${L('habitos','Hábitos y manías','Agregar hábito')}${L('talentos','Talentos o poderes','Agregar talento')}${L('gusta','Le gusta','Agregar gusto')}${L('no','No soporta','Agregar')}${L('pasa','Pasatiempos','Agregar pasatiempo')}
+${S('Metas y trasfondo')}${L('quiere','Lo que quiere','Agregar meta')}${L('impulsa','Lo que lo impulsa','Agregar motivo')}${T('Historia de fondo','fondo')}
+${S('Relaciones')}${relBlock}
+<div class="fi"><small>Otros</small>${otros}<label>Nombre de la categoría<input id="onom" placeholder="Ej. Rivales, Mentores"></label><label>Información<textarea id="otex"></textarea></label><button class="fix" data-a="oadd">Agregar categoría</button></div>
+${S('Moonboard')}${moonBlock}
 <button class="main" data-a="volverpers">Listo</button>`}
 
 function stats(){const a=stories(),K=a.map(([,s])=>[s,calc(s)]),n=ST.map(x=>a.filter(([,s])=>s.status===x).length);let at=0;
@@ -267,15 +284,18 @@ if(a==='ficha'){pid=i;view='ficha';top=true}
 if(a==='volverpers'){tab='pers';view='detalle';top=true}
 if(a==='rol'){const p=s.pers[pid];p.ficha??={};p.ficha.rol=v;save()}
 if(a==='elsaga'&&draft){draft.saga=v}
-if(a==='pov'){const c=(s.ch[open]??={}),arr=c.povs??=[];
- if(arr.includes(v))c.povs=arr.filter(x=>x!==v);
- else if(arr.length>=3)say('Máximo 3 narradores por capítulo.');
- else{c.povs=[...arr,v];s.recentPov=[v,...(s.recentPov||[]).filter(x=>x!==v)].slice(0,10)}
- save()}
+if(a==='pov'){const c=(s.ch[open]??={}),arr=c.povs??=[];if(!arr.includes(v)){c.povs=[...arr,v];s.recentPov=[v,...(s.recentPov||[]).filter(x=>x!==v)].slice(0,10)}save()}
 if(a==='povq'){const c=s.ch[open];if(c){c.povs=(c.povs||[]).filter(x=>x!==v);save()}}
 if(a==='povadd'){const c=(s.ch[open]??={}),n=($('#povn')?.value||'').trim(),arr=c.povs??=[];
- if(n&&!arr.includes(n)){if(arr.length>=3)say('Máximo 3 narradores por capítulo.');else c.povs=[...arr,n]}
- save()}
+ if(n&&!arr.includes(n)){c.povs=[...arr,n];if(s.pers.some(p=>p.t===n))s.recentPov=[n,...(s.recentPov||[]).filter(x=>x!==n)].slice(0,10)}save()}
+if(a==='genero'){const p=s.pers[pid];p.ficha??={};p.ficha.genero=v;save()}
+if(a==='fval'){const p=s.pers[pid];p.ficha??={};const i=v.indexOf('|');p.ficha[v.slice(0,i)]=v.slice(i+1);save()}
+if(a==='ladd'){const p=s.pers[pid];p.ficha??={};const t=($('#l-'+v)?.value||'').trim();if(t)p.ficha[v]=[...(p.ficha[v]||[]),t];save()}
+if(a==='ldel'){const p=s.pers[pid];const[k,n]=v.split('.');p.ficha?.[k]?.splice(+n,1);save()}
+if(a==='relt'){const p=s.pers[pid];p.ficha??={};const i=v.indexOf('|'),c=v.slice(0,i),n=v.slice(i+1);p.ficha.rel??={};const arr=p.ficha.rel[c]??=[];p.ficha.rel[c]=arr.includes(n)?arr.filter(x=>x!==n):[...arr,n];save()}
+if(a==='oadd'){const p=s.pers[pid];p.ficha??={};const n=($('#onom')?.value||'').trim(),t=($('#otex')?.value||'').trim();if(n)p.ficha.otros=[...(p.ficha.otros||[]),{n,t}];save()}
+if(a==='odel'){const p=s.pers[pid];p.ficha?.otros?.splice(+v,1);save()}
+if(a==='qmoon'){const p=s.pers[pid];const[c,n]=v.split('.');const arr=p.ficha?.moon?.[c];if(arr)drop(arr.splice(+n,1)[0]);save()}
 if(a==='colap'){coll[v]=!coll[v]}
 if(a==='pov'){(s.ch[open]??={}).pov=v;save()}
 if(a==='respaldo'){D.cfg={...(D.cfg||{}),type:'cfg',respaldo:v};save()}
@@ -305,6 +325,7 @@ if(k==='esc'){if(words(t.value)>1000){t.value=t.dataset.prev??t.defaultValue;ret
 if(k.startsWith('c.'))(s.ch[open]??={})[k.slice(2)]=t.value;else s[k]=t.value;
 save()});
 
+addEventListener('input',ev=>{if(ev.target.id==='povn')sugerir()});
 addEventListener('change',ev=>{const t=ev.target,f=t.files?.[0];
 if(t.dataset?.f&&draft){draft[t.dataset.f]=t.value;if(t.dataset.f==='tipo')render();return}
 if(!f||!ready)return;
@@ -312,9 +333,10 @@ if(t.id==='file'&&draft){shrink(f,300,450,d=>{draft.img=d;render()});return}
 const w=t.dataset.img;if(!w)return;
 if(w==='backup'){f.text().then(x=>{const o=JSON.parse(x);if(o.app!=='escritorio')throw 0;
  pend=Object.fromEntries(Object.entries(o.data).filter(([id,v])=>/^[\w-]+$/.test(id)&&['s','t','g','i','cfg'].includes(v?.type)));render()}).catch(()=>say('Ese archivo no es un respaldo de esta app.'));return}
-const[k,n]=w.split('.'),s=D[sid],dims=k==='pers'?[200,200]:k==='lk'?[320,180]:[200,300];
+const[k,n]=w.split('.'),s=D[sid],dims=k==='pers'?[200,200]:k==='lk'?[320,180]:k==='moon'?[300,300]:[200,300];
 shrink(f,...dims,d=>{const id='img_'+uid();D[id]={type:'i',src:d};
  if(k==='goal'){const g=D.goals=G();(g.s[n].p??=[]).push({img:id,d:false})}
+ else if(k==='moon'){const p=s.pers[pid];p.ficha??={};const m=p.ficha.moon??={};const arr=m[n]??=[];if(arr.length<5)arr.push(id);else{delete D[id];say('Máximo 5 imágenes por categoría.')}}
  else{drop(s[k][n].img);s[k][n].img=id}
  save();render()})});
 
