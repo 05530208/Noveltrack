@@ -55,6 +55,22 @@ input[type=file].h{display:none}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}.grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}
 .fi{display:block;font-size:12px;color:var(--mut);margin-top:6px}.fi textarea{min-height:64px}
 .item{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:6px 10px;margin:4px 0}
+@media (min-width:900px){
+ main{max-width:1080px;padding:28px 36px 120px}
+ nav{max-width:1080px}
+ body{font-size:17px}
+ h1{font-size:34px;margin:6px 0 16px}
+ h2{font-size:21px}
+ .card{padding:18px;border-radius:22px}
+ button{padding:9px 18px;font-size:15px}
+ input:not([type=checkbox]),select,textarea{padding:11px 13px;font-size:16px}
+ .script{font-size:24px;padding:20px}
+ .stats b{font-size:30px}.stats div{font-size:13px;padding:16px 4px}
+ .cover{width:84px;height:120px}.th{width:72px;height:72px}.th.big{width:170px;height:220px}
+ .bar{height:10px}
+ nav button{font-size:13px}nav span{font-size:24px}
+ .chips button{font-size:15px}
+}
 </style>
 </head>
 <body>
@@ -191,6 +207,10 @@ function sugerir(){const s=D[sid],q=($('#povn')?.value||'').trim().toLowerCase()
  const list=q?(s.pers||[]).map(p=>p.t).filter(n=>!sel.includes(n)&&n.toLowerCase().includes(q)).slice(0,6):[];
  const box=$('#povsug');if(box)box.innerHTML=list.map(n=>`<button data-a="pov" data-v="${e(n)}">${e(n)}</button>`).join('')}
 
+function sugerirRel(c){const s=D[sid],p=s.pers[pid],q=($('#relq-'+c)?.value||'').trim().toLowerCase(),sel=p?.ficha?.rel?.[c]||[];
+ const list=q?s.pers.filter((_,i)=>i!==pid).map(x=>x.t).filter(n=>!sel.includes(n)&&n.toLowerCase().includes(q)).slice(0,6):[];
+ const box=$('#relsug-'+c);if(box)box.innerHTML=list.map(n=>`<button data-a="relt" data-v="${c}|${e(n)}">${e(n)}</button>`).join('')}
+
 function ficha(){const s=D[sid],p=s.pers[pid];if(!p)return'<p class="card">Este personaje ya no existe.</p>';const f=p.ficha??={};
 const others=s.pers.filter((_,i)=>i!==pid).map(q=>q.t);
 const F=(l,k,conVals)=>`<label class="fi">${l}<input data-f="pf.${k}" value="${e(f[k]||'')}">${conVals?(()=>{const v=vals(k).filter(x=>x!==f[k]);return v.length?`<div class="chips">${v.map(x=>`<button data-a="fval" data-v="${e(k)}|${e(x)}">${e(x)}</button>`).join('')}</div>`:''})():''}</label>`;
@@ -201,8 +221,7 @@ const roles=['Principal','Secundario','De fondo'].map(n=>`<button class="${f.rol
 const gen=['Mujer','Hombre','No binarie'].map(n=>`<button class="${f.genero===n?'on':''}" data-a="genero" data-v="${n}">${n}</button>`).join('');
 const rel=f.rel||{};
 const REL=[['amor','Interés amoroso'],['familia','Familia'],['amigos','Amigos']];
-const relBlock=REL.map(([c,t])=>`<div class="fi"><small>${t}</small><div class="chips">${others.length?others.map(n=>`<button class="${(rel[c]||[]).includes(n)?'on':''}" data-a="relt" data-v="${c}|${e(n)}">${e(n)}</button>`).join(''):'<small>Agrega más personajes a la historia.</small>'}</div></div>`).join('');
-const otros=(f.otros||[]).map((x,i)=>`<div class="card"><div class="row"><b>${e(x.n)}</b><button class="fix" data-a="odel" data-v="${i}" aria-label="Quitar">×</button></div><small>${e(x.t)}</small></div>`).join('');
+const relBlock=REL.map(([c,t])=>{const sel=rel[c]||[];return`<div class="fi"><small>${t}</small><div class="chips">${sel.length?sel.map(n=>`<button class="on" data-a="relt" data-v="${c}|${e(n)}">${e(n)} ×</button>`).join(''):'<small>Ninguno todavía.</small>'}</div><div class="row"><input id="relq-${c}" placeholder="Escribe un personaje" aria-label="${t}"></div><div id="relsug-${c}" class="chips"></div></div>`}).join('');
 const moon=f.moon||{};
 const MOON=[['general','General'],['apariencia','Apariencia física'],['closet','Clóset'],['pasatiempo','Pasatiempo']];
 const moonBlock=MOON.map(([c,t])=>{const arr=moon[c]||[];return`<div class="fi"><small>${t} (${arr.length}/5)</small><div class="grid">${arr.map((id,i)=>`<div class="bk">${src(id)?`<img class="cover" src="${e(src(id))}" alt="">`:''}<br><button data-a="qmoon" data-v="${c}.${i}" aria-label="Quitar imagen">×</button></div>`).join('')}</div>${arr.length<5?`<label>＋ Agregar imagen<input type="file" accept="image/*" data-img="moon.${c}"></label>`:''}</div>`}).join('');
@@ -215,7 +234,6 @@ ${S('Apariencia')}<div class="grid2">${F('Color de ojos','ojos')}${F('Color de c
 ${S('Personalidad y gustos')}${L('habitos','Hábitos y manías','Agregar hábito')}${L('talentos','Talentos o poderes','Agregar talento')}${L('gusta','Le gusta','Agregar gusto')}${L('no','No soporta','Agregar')}${L('pasa','Pasatiempos','Agregar pasatiempo')}
 ${S('Metas y trasfondo')}${L('quiere','Lo que quiere','Agregar meta')}${L('impulsa','Lo que lo impulsa','Agregar motivo')}${T('Historia de fondo','fondo')}
 ${S('Relaciones')}${relBlock}
-<div class="fi"><small>Otros</small>${otros}<label>Nombre de la categoría<input id="onom" placeholder="Ej. Rivales, Mentores"></label><label>Información<textarea id="otex"></textarea></label><button class="fix" data-a="oadd">Agregar categoría</button></div>
 ${S('Moonboard')}${moonBlock}
 <button class="main" data-a="volverpers">Listo</button>`}
 
@@ -325,7 +343,7 @@ if(k==='esc'){if(words(t.value)>1000){t.value=t.dataset.prev??t.defaultValue;ret
 if(k.startsWith('c.'))(s.ch[open]??={})[k.slice(2)]=t.value;else s[k]=t.value;
 save()});
 
-addEventListener('input',ev=>{if(ev.target.id==='povn')sugerir()});
+addEventListener('input',ev=>{if(ev.target.id==='povn')sugerir();if(ev.target.id?.startsWith('relq-'))sugerirRel(ev.target.id.slice(5))});
 addEventListener('change',ev=>{const t=ev.target,f=t.files?.[0];
 if(t.dataset?.f&&draft){draft[t.dataset.f]=t.value;if(t.dataset.f==='tipo')render();return}
 if(!f||!ready)return;
