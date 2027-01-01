@@ -71,13 +71,16 @@ input[type=file].h{display:none}
  nav button{font-size:13px}nav span{font-size:24px}
  .chips button{font-size:15px}
 }
+.leer{white-space:pre-line;background:var(--blush);border-radius:18px;padding:14px 16px;margin:8px 0;line-height:1.7;font-size:16px;color:var(--ink)}
+.acc{justify-content:flex-end;margin-top:6px}.acc button{flex:none}
+.mimg{width:120px;height:auto;border-radius:12px;display:block}
 </style>
 </head>
 <body>
 <main><div id="msg" role="status"></div><div id="app"></div></main>
 <nav id="nav"></nav>
 <script>
-let pid=null,dirty=false,coll={},D={},view='inicio',sid=null,tab='caps',filtro='Todas',open=null,draft=null,armed=null,pend=null,drag=null,dirH=null,ready=false,bt=null;
+let ed={},pendF=null,pid=null,dirty=false,coll={},D={},view='inicio',sid=null,tab='caps',filtro='Todas',open=null,draft=null,armed=null,pend=null,drag=null,dirH=null,ready=false,bt=null;
 const ST=['Escribiendo','Sin empezar','Completado'],COL=['#9b7cc0','#c9a37a','#7f8a68'],WPP=250;
 const PAL={
 light:{
@@ -91,6 +94,7 @@ dark:{
 
 PAL.light.rosa={bg:'#ffffff',card:'#fff8fa',ink:'#4a3340',mut:'#8c7080',sage:'#c9768f',soft:'#fbe6ee',terra:'#d98ba6',blush:'#fbe3ec',line:'#f3d9e2'};
 PAL.dark.rosa={bg:'#201b1e',card:'#2b2327',ink:'#f5e9ee',mut:'#b7a0aa',sage:'#d58aa3',soft:'#3d2c35',terra:'#f0a9bf',blush:'#3d2c35',line:'#443339'};
+const fotoUrl=new Map(),cargando=new Set();
 const $=s=>document.querySelector(s),uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 const e=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const num=v=>Math.max(0,parseInt(v)||0),fm=n=>Math.round(n).toLocaleString('es');
@@ -121,21 +125,30 @@ r.colorScheme=dark?'dark':'light';document.querySelector('meta[name=theme-color]
 matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',()=>{if(!D.cfg?.theme||D.cfg.theme==='auto')applyTheme()});
 
 /* ---- copia automática a carpeta (Chrome de computadora) ---- */
-const idb=()=>new Promise((ok,no)=>{const q=indexedDB.open('escritorio-fs',1);q.onupgradeneeded=()=>q.result.createObjectStore('h');q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)});
+const idb=()=>new Promise((ok,no)=>{const q=indexedDB.open('escritorio-fs',2);q.onupgradeneeded=()=>{const db=q.result;if(!db.objectStoreNames.contains('h'))db.createObjectStore('h');if(!db.objectStoreNames.contains('fotos'))db.createObjectStore('fotos')};q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)});
+async function putFoto(id,blob){const db=await idb();return new Promise((ok,no)=>{const t=db.transaction('fotos','readwrite');t.objectStore('fotos').put(blob,id);t.oncomplete=ok;t.onerror=()=>no(t.error)})}
+async function getFoto(id){const db=await idb();return new Promise(ok=>{const r=db.transaction('fotos').objectStore('fotos').get(id);r.onsuccess=()=>ok(r.result||null);r.onerror=()=>ok(null)})}
+async function delFoto(id){fotoUrl.delete(id);const db=await idb();return new Promise(ok=>{const t=db.transaction('fotos','readwrite');t.objectStore('fotos').delete(id);t.oncomplete=()=>ok();t.onerror=()=>ok()})}
+async function allFotos(){const db=await idb();return new Promise(ok=>{const out={};const c=db.transaction('fotos').objectStore('fotos').openCursor();c.onsuccess=()=>{const cur=c.result;if(cur){out[cur.key]=cur.value;cur.continue()}else ok(out)};c.onerror=()=>ok(out)})}
+const blobUrl=b=>new Promise(ok=>{const r=new FileReader();r.onload=()=>ok(r.result);r.readAsDataURL(b)});
+async function fotosJSON(){const all=await allFotos(),out={};for(const[k,b]of Object.entries(all))out[k]=await blobUrl(b);return out}
+async function restaurarFotos(obj){for(const[k,v]of Object.entries(obj||{})){const b=await fetch(v).then(r=>r.blob());await putFoto(k,b)}}
+function mimg(id){if(D[id]?.src)return D[id].src;if(fotoUrl.has(id))return fotoUrl.get(id);
+ if(!cargando.has(id)){cargando.add(id);getFoto(id).then(b=>{if(b){fotoUrl.set(id,URL.createObjectURL(b));if(view==='ficha')render()}})}return ''}
 async function hset(v){const db=await idb();return new Promise((ok,no)=>{const t=db.transaction('h','readwrite');t.objectStore('h').put(v,'dir');t.oncomplete=ok;t.onerror=()=>no(t.error)})}
 async function hget(){const db=await idb();return new Promise(ok=>{const r=db.transaction('h').objectStore('h').get('dir');r.onsuccess=()=>ok(r.result||null);r.onerror=()=>ok(null)})}
 async function writeBackup(gesture){if(!dirH)return false;try{let p=await dirH.queryPermission({mode:'readwrite'});
 if(p!=='granted'&&gesture)p=await dirH.requestPermission({mode:'readwrite'});
 if(p!=='granted'){if(gesture)say('Toca «Respaldar ahora» para dar permiso a la carpeta.');return false}
-const f=await dirH.getFileHandle('noveltrack-respaldo.json',{create:true}),w=await f.createWritable();
-await w.write(JSON.stringify({app:'escritorio',data:D}));await w.close();
+const fotos=await fotosJSON();const f=await dirH.getFileHandle('noveltrack-respaldo.json',{create:true}),w=await f.createWritable();
+await w.write(JSON.stringify({app:'escritorio',data:D,fotos}));await w.close();
 localStorage.setItem('escritorio-ultima',String(Date.now()));dirty=false;return true}
 catch(x){if(gesture)say('No pude guardar la copia en la carpeta.');return false}}
 async function pickDir(){try{const h=await showDirectoryPicker({mode:'readwrite'});dirH=h;await hset(h);if(await writeBackup(true))say('Carpeta lista.')}
 catch(x){if(x.name!=='AbortError')say('No pude usar esa carpeta.')}render()}
 const lastBk=()=>{const v=+(localStorage.getItem('escritorio-ultima')||0);return v?new Date(v).toLocaleString('es',{dateStyle:'medium',timeStyle:'short'}):''};
 
-function exportar(){const name=`respaldo-noveltrack-${new Date().toISOString().slice(0,10)}.json`,data=JSON.stringify({app:'escritorio',data:D});
+async function exportar(){const fotos=await fotosJSON(),name=`respaldo-noveltrack-${new Date().toISOString().slice(0,10)}.json`,data=JSON.stringify({app:'escritorio',data:D,fotos});
 const u=URL.createObjectURL(new Blob([data],{type:'application/json'})),an=document.createElement('a');an.href=u;an.download=name;document.body.append(an);an.click();an.remove();setTimeout(()=>URL.revokeObjectURL(u),4000)}
 function shrink(f,w,h,done){const img=new Image(),u=URL.createObjectURL(f);img.onload=()=>{const c=document.createElement('canvas');c.width=w;c.height=h;const r=Math.max(w/img.width,h/img.height);c.getContext('2d').drawImage(img,(w-img.width*r)/2,(h-img.height*r)/2,img.width*r,img.height*r);URL.revokeObjectURL(u);done(c.toDataURL('image/jpeg',.75))};img.onerror=()=>say('No pude abrir esa imagen. Prueba con JPG o PNG.');img.src=u}
 
@@ -149,7 +162,9 @@ const area=(l,k,v)=>`<label>${l}<textarea data-f="${k}">${e(v)}</textarea></labe
 const adder=(k,ph)=>`<div class="row"><input id="new-${k}" data-go="#add-${k}" placeholder="${ph}" aria-label="${ph}"><button class="fix" id="add-${k}" data-a="add" data-v="${k}">Agregar</button></div>`;
 const del=(k,i)=>`<button class="fix" data-a="del" data-v="${k}.${i}" aria-label="Quitar">×</button>`;
 const pic=(id,where,cls,icon)=>`<label style="margin:0;flex:none" aria-label="Poner imagen">${src(id)?`<img class="th ${cls}" src="${e(src(id))}" alt="">`:`<span class="th ${cls}">${icon}</span>`}<input class="h" type="file" accept="image/*" data-img="${where}"></label>`;
-const colap=(k,titulo,body,prev)=>{const o=!!coll[k];return`<div class="sub"><button class="ch" data-a="colap" data-v="${k}">${titulo} ${o?'⌃':'⌄'}</button>${o?body+`<button class="ch vm" data-a="colap" data-v="${k}">Ver menos</button>`:`<p class="clamp">${prev?e(prev):'<small>Sin texto todavía.</small>'}</p><button class="ch vm" data-a="colap" data-v="${k}">Ver más</button>`}</div>`};
+const colap=(k,titulo,body,prev)=>{const o=!!coll[k],edit=!!ed[k],vacio=prev?e(prev):'<small>Sin texto todavía.</small>';
+if(!o)return`<div class="sub"><button class="ch" data-a="colap" data-v="${k}">${titulo} ⌄</button><p class="clamp">${vacio}</p><button class="ch vm" data-a="colap" data-v="${k}">Ver más</button></div>`;
+return`<div class="sub"><button class="ch" data-a="colap" data-v="${k}">${titulo} ⌃</button>${edit?body:`<div class="leer">${vacio}</div>`}<div class="row acc"><button class="fix" data-a="edit" data-v="${k}">${edit?'✓ Listo':'✎ Editar'}</button><button class="fix" data-a="colap" data-v="${k}">Ver menos</button></div></div>`};
 const site=u=>/youtu/.test(u)?['▶','YouTube']:/spotify/.test(u)?['♫','Spotify']:/wattpad/.test(u)?['✎','Wattpad']:['🔗',u.replace(/^https:\/\/(www\.)?/,'').split('/')[0]];
 
 /* ---- vistas ---- */
@@ -207,6 +222,9 @@ function sugerir(){const s=D[sid],q=($('#povn')?.value||'').trim().toLowerCase()
  const list=q?(s.pers||[]).map(p=>p.t).filter(n=>!sel.includes(n)&&n.toLowerCase().includes(q)).slice(0,6):[];
  const box=$('#povsug');if(box)box.innerHTML=list.map(n=>`<button data-a="pov" data-v="${e(n)}">${e(n)}</button>`).join('')}
 
+function sugerirEsp(){const q=($('#espq')?.value||'').trim().toLowerCase(),cur=D[sid]?.pers?.[pid]?.ficha?.especie||'';
+ const list=q?vals('especie').filter(x=>x!==cur&&x.toLowerCase().includes(q)).slice(0,6):[];
+ const box=$('#espsug');if(box)box.innerHTML=list.map(x=>`<button data-a="fval" data-v="especie|${e(x)}">${e(x)}</button>`).join('')}
 function sugerirRel(c){const s=D[sid],p=s.pers[pid],q=($('#relq-'+c)?.value||'').trim().toLowerCase(),sel=p?.ficha?.rel?.[c]||[];
  const list=q?s.pers.filter((_,i)=>i!==pid).map(x=>x.t).filter(n=>!sel.includes(n)&&n.toLowerCase().includes(q)).slice(0,6):[];
  const box=$('#relsug-'+c);if(box)box.innerHTML=list.map(n=>`<button data-a="relt" data-v="${c}|${e(n)}">${e(n)}</button>`).join('')}
@@ -217,22 +235,24 @@ const F=(l,k,conVals)=>`<label class="fi">${l}<input data-f="pf.${k}" value="${e
 const T=(l,k)=>`<label class="fi">${l}<textarea data-f="pf.${k}">${e(f[k]||'')}</textarea></label>`;
 const L=(k,titulo,ph)=>`<div class="fi"><small>${titulo}</small>${(f[k]||[]).map((x,i)=>`<div class="row item"><span>${e(x)}</span><button class="fix" data-a="ldel" data-v="${k}.${i}" aria-label="Quitar">×</button></div>`).join('')}<div class="row"><input id="l-${k}" data-go="#la-${k}" placeholder="${ph}" aria-label="${ph}"><button class="fix" id="la-${k}" data-a="ladd" data-v="${k}">Agregar</button></div></div>`;
 const S=t=>`<div class="ttl">${t}</div>`;
-const roles=['Principal','Secundario','De fondo'].map(n=>`<button class="${f.rol===n?'on':''}" data-a="rol" data-v="${n}">${n}</button>`).join('');
+const esp=f.especie||'';
+const espBlock=`<div class="fi"><small>Especie (opcional)</small><div class="chips">${esp?`<button class="on" data-a="fval" data-v="especie|">${e(esp)} ×</button>`:'<small>Ninguna todavía.</small>'}</div><div class="row"><input id="espq" data-go="#espadd" placeholder="Escribe o busca una especie" aria-label="Especie"><button class="fix" id="espadd" data-a="espadd">Agregar</button></div><div id="espsug" class="chips"></div></div>`;
+const roles=['Principal','Secundario','Terciario','De fondo'].map(n=>`<button class="${f.rol===n?'on':''}" data-a="rol" data-v="${n}">${n}</button>`).join('');
 const gen=['Mujer','Hombre','No binarie'].map(n=>`<button class="${f.genero===n?'on':''}" data-a="genero" data-v="${n}">${n}</button>`).join('');
 const rel=f.rel||{};
 const REL=[['amor','Interés amoroso'],['familia','Familia'],['amigos','Amigos']];
 const relBlock=REL.map(([c,t])=>{const sel=rel[c]||[];return`<div class="fi"><small>${t}</small><div class="chips">${sel.length?sel.map(n=>`<button class="on" data-a="relt" data-v="${c}|${e(n)}">${e(n)} ×</button>`).join(''):'<small>Ninguno todavía.</small>'}</div><div class="row"><input id="relq-${c}" placeholder="Escribe un personaje" aria-label="${t}"></div><div id="relsug-${c}" class="chips"></div></div>`}).join('');
 const moon=f.moon||{};
 const MOON=[['general','General'],['apariencia','Apariencia física'],['closet','Clóset'],['pasatiempo','Pasatiempo']];
-const moonBlock=MOON.map(([c,t])=>{const arr=moon[c]||[];return`<div class="fi"><small>${t} (${arr.length}/5)</small><div class="grid">${arr.map((id,i)=>`<div class="bk">${src(id)?`<img class="cover" src="${e(src(id))}" alt="">`:''}<br><button data-a="qmoon" data-v="${c}.${i}" aria-label="Quitar imagen">×</button></div>`).join('')}</div>${arr.length<5?`<label>＋ Agregar imagen<input type="file" accept="image/*" data-img="moon.${c}"></label>`:''}</div>`}).join('');
+const moonBlock=MOON.map(([c,t])=>{const arr=moon[c]||[];return`<div class="fi"><small>${t} (${arr.length}/5)</small><div class="grid">${arr.map((id,i)=>`<div class="bk">${mimg(id)?`<img class="mimg" src="${e(mimg(id))}" alt="">`:''}<br><button data-a="qmoon" data-v="${c}.${i}" aria-label="Quitar imagen">×</button></div>`).join('')}</div>${arr.length<5?`<label>＋ Agregar imagen<input type="file" accept="image/*" data-img="moon.${c}"></label>`:''}</div>`}).join('');
 return`<div class="row"><button class="fix" data-a="volverpers">‹ Personajes</button><small>${e(s.title)}</small></div>
 <div class="card ficha-head">${pic(p.img,'pers.'+pid,'big','📷')}<div style="flex:1;min-width:0"><label style="margin:0">Nombre<input data-f="pn" value="${e(p.t)}"></label><div class="chips">${roles}</div></div></div>
 ${S('Datos básicos')}<div class="grid2">${F('Edad','edad')}${F('Fecha de nacimiento','fnac')}${F('Altura','altura')}${F('Nacionalidad','nacion')}</div>
 <div class="fi"><small>Género</small><div class="chips">${gen}</div></div>${F('Orientación o preferencia sexual','orient')}
-<div class="grid2">${F('MBTI','mbti',1)}${F('Signo','signo',1)}</div>${F('Especie (opcional)','especie',1)}
+<div class="grid2">${F('MBTI','mbti',1)}${F('Signo','signo',1)}</div>${espBlock}
 ${S('Apariencia')}<div class="grid2">${F('Color de ojos','ojos')}${F('Color de cabello','pelo')}</div>${L('marcas','Marcas (tatuajes, cicatrices, lunares…)','Agregar marca')}
 ${S('Personalidad y gustos')}${L('habitos','Hábitos y manías','Agregar hábito')}${L('talentos','Talentos o poderes','Agregar talento')}${L('gusta','Le gusta','Agregar gusto')}${L('no','No soporta','Agregar')}${L('pasa','Pasatiempos','Agregar pasatiempo')}
-${S('Metas y trasfondo')}${L('quiere','Lo que quiere','Agregar meta')}${L('impulsa','Lo que lo impulsa','Agregar motivo')}${T('Historia de fondo','fondo')}
+${S('Metas y trasfondo')}${L('quiere','Lo que quiere','Agregar meta')}${L('impulsa','Lo que lo impulsa','Agregar motivo')}${colap('fondo','Historia de fondo',`<textarea data-f="pf.fondo">${e(f.fondo)}</textarea>`,f.fondo)}
 ${S('Relaciones')}${relBlock}
 ${S('Moonboard')}${moonBlock}
 <button class="main" data-a="volverpers">Listo</button>`}
@@ -313,13 +333,15 @@ if(a==='ldel'){const p=s.pers[pid];const[k,n]=v.split('.');p.ficha?.[k]?.splice(
 if(a==='relt'){const p=s.pers[pid];p.ficha??={};const i=v.indexOf('|'),c=v.slice(0,i),n=v.slice(i+1);p.ficha.rel??={};const arr=p.ficha.rel[c]??=[];p.ficha.rel[c]=arr.includes(n)?arr.filter(x=>x!==n):[...arr,n];save()}
 if(a==='oadd'){const p=s.pers[pid];p.ficha??={};const n=($('#onom')?.value||'').trim(),t=($('#otex')?.value||'').trim();if(n)p.ficha.otros=[...(p.ficha.otros||[]),{n,t}];save()}
 if(a==='odel'){const p=s.pers[pid];p.ficha?.otros?.splice(+v,1);save()}
-if(a==='qmoon'){const p=s.pers[pid];const[c,n]=v.split('.');const arr=p.ficha?.moon?.[c];if(arr)drop(arr.splice(+n,1)[0]);save()}
+if(a==='qmoon'){const p=s.pers[pid];const[c,n]=v.split('.');const arr=p.ficha?.moon?.[c];if(arr){const[id]=arr.splice(+n,1);delFoto(id)}save()}
 if(a==='colap'){coll[v]=!coll[v]}
+if(a==='edit'){ed[v]=!ed[v]}
+if(a==='espadd'){const p=s.pers[pid];p.ficha??={};const t=($('#espq')?.value||'').trim();if(t)p.ficha.especie=t;save()}
 if(a==='pov'){(s.ch[open]??={}).pov=v;save()}
 if(a==='respaldo'){D.cfg={...(D.cfg||{}),type:'cfg',respaldo:v};save()}
 if(a==='respaldar'){writeBackup(true).then(ok=>{if(ok)say('Copia guardada en la carpeta.');render()});top=false}
-if(a==='import'&&pend){for(const[id,x]of Object.entries(pend))D[id]=x;pend=null;norm();applyTheme();save();say('Respaldo restaurado.')}
-if(a==='borrar'){if(armed!=='s'){armed='s'}else{for(const x of[...(s.pers||[]),...(s.lk||[])])drop(x.img);
+if(a==='import'&&pend){for(const[id,x]of Object.entries(pend))D[id]=x;pend=null;norm();applyTheme();save();restaurarFotos(pendF).then(()=>say('Respaldo restaurado.'));pendF=null}
+if(a==='borrar'){if(armed!=='s'){armed='s'}else{for(const p of s.pers||[])for(const arr of Object.values(p.ficha?.moon||{}))arr.forEach(id=>delFoto(id));for(const x of[...(s.pers||[]),...(s.lk||[])])drop(x.img);
  for(const id of Object.keys(D))if(id.startsWith(`t_${sid}_`))delete D[id];delete D[sid];view='historias';armed=null;save()}}
 if(['meta','qmeta','addmeta','addsec','book','qbook','delsec'].includes(a)){const g=D.goals=G();const[j,k]=(v||'').split('.').map(Number);
  if(a==='meta')g.s[j].i[k].d=b.checked;
@@ -343,14 +365,17 @@ if(k==='esc'){if(words(t.value)>1000){t.value=t.dataset.prev??t.defaultValue;ret
 if(k.startsWith('c.'))(s.ch[open]??={})[k.slice(2)]=t.value;else s[k]=t.value;
 save()});
 
-addEventListener('input',ev=>{if(ev.target.id==='povn')sugerir();if(ev.target.id?.startsWith('relq-'))sugerirRel(ev.target.id.slice(5))});
+addEventListener('input',ev=>{if(ev.target.id==='espq')sugerirEsp();if(ev.target.id==='povn')sugerir();if(ev.target.id?.startsWith('relq-'))sugerirRel(ev.target.id.slice(5))});
 addEventListener('change',ev=>{const t=ev.target,f=t.files?.[0];
 if(t.dataset?.f&&draft){draft[t.dataset.f]=t.value;if(t.dataset.f==='tipo')render();return}
 if(!f||!ready)return;
 if(t.id==='file'&&draft){shrink(f,300,450,d=>{draft.img=d;render()});return}
 const w=t.dataset.img;if(!w)return;
 if(w==='backup'){f.text().then(x=>{const o=JSON.parse(x);if(o.app!=='escritorio')throw 0;
- pend=Object.fromEntries(Object.entries(o.data).filter(([id,v])=>/^[\w-]+$/.test(id)&&['s','t','g','i','cfg'].includes(v?.type)));render()}).catch(()=>say('Ese archivo no es un respaldo de esta app.'));return}
+ pendF=o.fotos||{};pend=Object.fromEntries(Object.entries(o.data).filter(([id,v])=>/^[\w-]+$/.test(id)&&['s','t','g','i','cfg'].includes(v?.type)));render()}).catch(()=>say('Ese archivo no es un respaldo de esta app.'));return}
+if(w.startsWith('moon.')){const c=w.slice(5),p=D[sid].pers[pid];p.ficha??={};const arr=(p.ficha.moon??={})[c]??=[];
+ if(arr.length>=5){say('Máximo 5 imágenes por categoría.');return}
+ const id='foto_'+uid();putFoto(id,f).then(()=>{arr.push(id);save();render()}).catch(()=>say('No pude guardar la imagen.'));return}
 const[k,n]=w.split('.'),s=D[sid],dims=k==='pers'?[200,200]:k==='lk'?[320,180]:k==='moon'?[300,300]:[200,300];
 shrink(f,...dims,d=>{const id='img_'+uid();D[id]={type:'i',src:d};
  if(k==='goal'){const g=D.goals=G();(g.s[n].p??=[]).push({img:id,d:false})}
